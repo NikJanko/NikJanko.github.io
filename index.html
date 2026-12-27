@@ -343,9 +343,9 @@ button.addEventListener('click', () => {
 });
 label();
 
-// Each figure plays once when it is seen and ends on the drawing in the HTML.
+// While a figure is on screen it plays, holds the finished drawing, runs backwards and starts again.
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
-  const STEP = 1500; // wait between the panels of one figure, in ms
+  const STEP = 1500, HOLD = 3000, REST = 600; // ms: between panels, on the finished drawing, before restarting
   let made; // animations of the panel being set up
   const run = (els, frames, at = 0, step = 0, duration = 450) => [els].flat().forEach((el, i) => {
     const a = el.animate(frames, { duration, delay: at + i * step, easing: 'ease-out', fill: 'backwards' });
@@ -460,30 +460,48 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObse
     }
   };
 
-  const panels = new Map();
-  document.querySelectorAll('svg[data-play]').forEach(svg => {
-    made = [];
-    plays[svg.dataset.play](...['path', 'circle', 'text'].map(tag => [...svg.querySelectorAll(tag)]));
-    panels.set(svg, made);
-  });
-  // Setting startTime in the future holds the first frame until the panel's turn.
-  const play = svgs => svgs.forEach((svg, i) => panels.get(svg).forEach(a => { a.startTime = document.timeline.currentTime + i * STEP; }));
-
-  const seen = new IntersectionObserver(entries => {
-    const now = entries.filter(e => e.isIntersecting).map(e => e.target);
-    now.forEach(svg => seen.unobserve(svg));
-    new Set(now.map(svg => svg.closest('figure'))).forEach(f => play(now.filter(svg => f.contains(svg))));
-  }, { threshold: 0.6 });
-  panels.forEach((_, svg) => seen.observe(svg));
-
-  document.querySelectorAll('figure:has(svg) figcaption').forEach(caption => {
+  const wide = matchMedia('(min-width: 720px)');
+  const figures = [...document.querySelectorAll('figure:has(svg)')].map(figure => {
+    const panels = [...figure.querySelectorAll('svg')].map(svg => {
+      made = [];
+      plays[svg.dataset.play](...['path', 'circle', 'text'].map(tag => [...svg.querySelectorAll(tag)]));
+      return { svg, list: made, end: Math.max(...made.map(a => a.effect.getComputedTiming().endTime)) };
+    });
+    const f = { panels, time: 0, paused: false, seen: new Set() };
+    const caption = figure.querySelector('figcaption'), name = caption.querySelector('strong').textContent.replace('.', '');
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'replay'; b.textContent = 'Replay';
-    b.setAttribute('aria-label', 'Replay ' + caption.querySelector('strong').textContent.replace('.', ''));
-    b.addEventListener('click', () => play([...caption.closest('figure').querySelectorAll('svg')]));
-    caption.append(' ', b);
+    const label = () => { b.textContent = f.paused ? 'Play' : 'Pause'; b.setAttribute('aria-label', `${b.textContent} ${name}`); };
+    b.type = 'button'; b.className = 'replay';
+    b.addEventListener('click', () => { f.paused = !f.paused; label(); });
+    label(); caption.append(' ', b);
+    return f;
   });
-  addEventListener('beforeprint', () => panels.forEach(list => list.forEach(a => a.finish())));
+
+  const show = f => {
+    // Side by side, the panels take turns. Stacked on a phone, they run together.
+    const lag = wide.matches ? STEP : 0;
+    const length = Math.max(...f.panels.map((p, i) => i * lag + p.end));
+    f.time %= 2 * length + HOLD + REST;
+    // forwards, hold the finished drawing, backwards, short rest
+    const at = Math.max(0, Math.min(f.time, length, 2 * length + HOLD - f.time));
+    f.panels.forEach((p, i) => p.list.forEach(a => { a.currentTime = Math.max(0, at - i * lag); }));
+  };
+
+  const watch = new IntersectionObserver(entries => entries.forEach(e => {
+    const f = figures.find(f => f.panels.some(p => p.svg === e.target));
+    f.seen[e.isIntersecting ? 'add' : 'delete'](e.target);
+  }), { threshold: 0.6 });
+  figures.forEach(f => f.panels.forEach(p => watch.observe(p.svg)));
+
+  let last = performance.now();
+  const tick = now => {
+    const passed = Math.min(now - last, 100); // no jump after the tab was hidden
+    last = now;
+    figures.forEach(f => { if (f.seen.size && !f.paused) { f.time += passed; show(f); } });
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  addEventListener('beforeprint', () => figures.forEach(f => f.panels.forEach(p => p.list.forEach(a => { a.currentTime = p.end; }))));
 }
 </script>
 </body>
