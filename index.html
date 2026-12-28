@@ -344,7 +344,8 @@ button.addEventListener('click', () => {
 label();
 
 // While a figure is on screen it plays, holds the finished drawing, runs backwards and starts again.
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+if ('IntersectionObserver' in window) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // figures then wait for Play
   const STEP = 1500, HOLD = 3000, REST = 600; // ms: between panels, on the finished drawing, before restarting
   let made; // animations of the panel being set up
   const run = (els, frames, at = 0, step = 0, duration = 450) => [els].flat().forEach((el, i) => {
@@ -461,19 +462,21 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObse
   };
 
   const wide = matchMedia('(min-width: 720px)');
+  const finish = f => f.panels.forEach(p => p.list.forEach(a => { a.currentTime = p.end; }));
   const figures = [...document.querySelectorAll('figure:has(svg)')].map(figure => {
     const panels = [...figure.querySelectorAll('svg')].map(svg => {
       made = [];
       plays[svg.dataset.play](...['path', 'circle', 'text'].map(tag => [...svg.querySelectorAll(tag)]));
       return { svg, list: made, end: Math.max(...made.map(a => a.effect.getComputedTiming().endTime)) };
     });
-    const f = { panels, time: 0, paused: false, seen: new Set() };
+    const f = { panels, time: 0, paused: calm, seen: new Set() };
     const caption = figure.querySelector('figcaption'), name = caption.querySelector('strong').textContent.replace('.', '');
     const b = document.createElement('button');
     const label = () => { b.textContent = f.paused ? 'Play' : 'Pause'; b.setAttribute('aria-label', `${b.textContent} ${name}`); };
     b.type = 'button'; b.className = 'replay';
     b.addEventListener('click', () => { f.paused = !f.paused; label(); });
     label(); caption.append(' ', b);
+    if (calm) finish(f);
     return f;
   });
 
@@ -501,7 +504,7 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObse
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  addEventListener('beforeprint', () => figures.forEach(f => f.panels.forEach(p => p.list.forEach(a => { a.currentTime = p.end; }))));
+  addEventListener('beforeprint', () => figures.forEach(finish));
 }
 </script>
 </body>
